@@ -19,8 +19,12 @@ class OrderService {
 
             let totalAmount = 0;
             const prductMap = new Map<number,any>();
-            for (const item of cartItems) {
-                const product = await productdb.findById(item.product_id);
+            // Lock each product row inside this transaction so two orders can't
+            // both read the same stock and oversell it. Locking in id order keeps
+            // two concurrent checkouts from deadlocking on each other.
+            const lockOrder = [...cartItems].sort((a, b) => a.product_id - b.product_id);
+            for (const item of lockOrder) {
+                const product = await productdb.findByIdForUpdate(client, item.product_id);
                 if (!product) throw new AppError(`Product with ID ${item.product_id} not found.`, 404);
                 totalAmount += product.price * item.quantity;
                 if (product.stock < item.quantity) {
